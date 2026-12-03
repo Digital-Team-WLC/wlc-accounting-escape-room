@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ApiError, boardLink, errorText, money, phaseLabel, request, slotLabel, type Board, type Mode, type Slot, type Snapshot, type State, type Summary } from './api'
+import { ApiError, boardLink, errorText, gameTitle, money, phaseLabel, request, slotLabel, type Board, type Game, type Mode, type Slot, type Snapshot, type State, type Summary } from './api'
 import { TeamRosters } from './roster'
 import { MusicButton } from './music'
 import { RoomChat } from './room-chat'
+import { RoundEffects } from './round-effects'
 import { Clock, EvidenceCard, Feedback, Header, Results, Scoreboard } from './components'
 import { useSession } from './session'
 
 const tokenKey = 'balance:teacher'
 const notices = ['Rotate roles now.', 'Check the dates and references.', 'Compare the cash book and bank statement.', 'Discuss your evidence before submitting.', 'Listen to your teacher.']
 
-export function Teacher({ invite }: { invite: string }) {
+export function Teacher({ invite, preferredGame }: { invite: string; preferredGame: Game }) {
   const [token, setToken] = useState(() => sessionStorage.getItem(tokenKey) ?? '')
   const [pin, setPin] = useState('')
   const [needsPin, setNeedsPin] = useState<boolean>()
@@ -69,6 +70,7 @@ export function Teacher({ invite }: { invite: string }) {
       const result = await request<Snapshot & { roomId: string }>({
         type: 'create', token, options: {
           mode: fields.get('mode') as Mode,
+          game: fields.get('game'),
           duration: Number(fields.get('duration')),
           pin: fields.get('roomPin') || null,
           decoys: fields.get('decoys') === 'on',
@@ -117,6 +119,7 @@ export function Teacher({ invite }: { invite: string }) {
       <div className="teacher-layout">
         <section className="panel"><h2>Create a room</h2>
           <form onSubmit={event => void create(event)}>
+            <label>Game<select name="game" defaultValue={preferredGame}><option value="accounting">{gameTitle.accounting}</option><option value="it">{gameTitle.it}</option></select></label>
             <label>Match format<select name="mode" defaultValue="campuses"><option value="campuses">Three campuses · six boards</option><option value="duel">Two rival teams · two boards</option></select></label>
             <label>Play time in minutes<input name="duration" type="number" min={5} max={45} defaultValue={17} required /></label>
             <label>Room PIN <small>Optional</small><input name="roomPin" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" /></label>
@@ -126,7 +129,7 @@ export function Teacher({ invite }: { invite: string }) {
         </section>
         <section className="panel"><h2>Recent rooms</h2>
           {rooms.length ? <div className="record-list">{rooms.map(item => <button className="room-button" key={item.id} onClick={() => setRoom({ id: item.id })}>
-            <strong>{item.mode === 'campuses' ? 'Three campuses' : 'Two rival teams'}</strong><span>{phaseLabel[item.phase]} · Round {item.round} · {item.id.slice(-6).toUpperCase()}</span>
+            <strong>{gameTitle[item.game ?? 'accounting']}</strong><span>{item.mode === 'campuses' ? 'Three campuses' : 'Two rival teams'} · {phaseLabel[item.phase]} · Round {item.round} · {item.id.slice(-6).toUpperCase()}</span>
           </button>)}</div> : <p>No rooms yet.</p>}
         </section>
       </div>
@@ -149,12 +152,13 @@ function TeacherRoom({ room, token, onAccessLost, onRooms }: {
   const needed = (state?.teams.length ?? 0) * slots.length
   const target = destination === '' ? null : Number(destination)
   const visibleClues = state?.inbox.filter(clue => !clue.hidden) ?? []
+  const prompts = state?.game === 'it' ? notices.map((text, i) => i === 2 ? 'Compare the support ticket and the retest report.' : text) : notices
 
-  return <><Header label="Teacher console" online={online}><button onClick={onRooms}>All rooms</button>
+  return <><Header label="Teacher console" game={state?.game ?? 'accounting'} online={online}><button onClick={onRooms}>All rooms</button>
     {state && <Clock state={state} offset={offset} />}
-    {state && <RoomChat messages={state.chat} teams={state.teams} disabled={disabled} feedback={message} act={act} />}
+    {state && <RoundEffects state={state} offset={offset} />}
     <MusicButton />
-  </Header><main>
+  </Header><div className="room-layout"><main>
     {!state ? <p role="status">Loading room…</p> : <>
       <div className="case-heading"><div><p className="eyebrow">Round {state.round}</p><h1>{state.mode === 'duel' ? 'Two rival teams' : 'Three-campus match'}</h1></div></div>
       <Scoreboard state={state} />
@@ -174,7 +178,7 @@ function TeacherRoom({ room, token, onAccessLost, onRooms }: {
             <h3>{team.name}</h3>
             {slots.map(slot => {
               const board = boards.find(item => item.team === index && item.slot === slot)
-              return <Assignment key={slot} slot={slot} team={index} waiting={waiting} board={board} disabled={disabled}
+              return <Assignment key={slot} slot={slot} title={state.game === 'it' && slot === 'accounts' ? 'Recovery desk' : slotLabel[slot]} team={index} waiting={waiting} board={board} disabled={disabled}
                 assign={(boardId, team, slot) => void act('assign', { boardId, team, slot })}
                 remove={boardId => { if (window.confirm('Remove this board from the room?')) void act('remove', { boardId }) }} />
             })}
@@ -198,7 +202,7 @@ function TeacherRoom({ room, token, onAccessLost, onRooms }: {
             <option value="">All teams</option>{state.teams.map((team, i) => <option key={team.name} value={i}>{team.name}</option>)}
           </select></label>
           <label>Teacher prompt<select value={announcement} onChange={event => setAnnouncement(event.target.value)}>
-            {notices.map(text => <option value={text} key={text}>{text}</option>)}
+            {prompts.map(text => <option value={text} key={text}>{text}</option>)}
           </select></label>
           <div className="button-row">
             <button disabled={disabled || !['playing', 'paused', 'tiebreak'].includes(state.phase)} onClick={() => void act('notice', { team: target, text: announcement })}>Send prompt</button>
@@ -219,30 +223,30 @@ function TeacherRoom({ room, token, onAccessLost, onRooms }: {
       <TeamRosters teams={state.teams} act={act} disabled={disabled} />
       <section className="panel"><h2>Clue exchange activity</h2>
         {!visibleClues.length && <p>No records exchanged yet.</p>}
-        <div className="card-grid">{visibleClues.map(clue => <EvidenceCard key={clue.to + '/' + clue.card.id} card={clue.card}>
+        <div className="card-grid">{visibleClues.map(clue => <EvidenceCard key={clue.to + '/' + clue.card.id} card={clue.card} showAmount={state.game !== 'it'}>
           <p>{state.teams[clue.from]?.name} → {state.teams[clue.to]?.name} · {clue.decoy ? 'Decoy' : clue.release === 'automatic' ? 'Auto-released' : clue.release === 'teacher' ? 'Teacher release' : 'Genuine'}</p>
           {clue.decoy && <button disabled={disabled} onClick={() => void act('hide', { team: clue.to, cardId: clue.card.id })}>Hide decoy</button>}
         </EvidenceCard>)}</div>
       </section>
       <div className={message ? 'sticky-feedback' : ''}><Feedback text={message} /></div>
     </>}
-  </main></>
+  </main>{state && <RoomChat messages={state.chat} teams={state.teams} teacherName={state.teacherName} canRename disabled={disabled} feedback={message} act={act} />}</div></>
 }
 
 function boardOnline(board: Board) {
   return board.lastSeen !== null && Date.now() - Date.parse(board.lastSeen) < 30000
 }
 
-function Assignment({ team, slot, waiting, board, disabled, assign, remove }: {
-  team: number; slot: Slot; waiting: Board[]; board?: Board; disabled: boolean
+function Assignment({ team, slot, title, waiting, board, disabled, assign, remove }: {
+  team: number; slot: Slot; title: string; waiting: Board[]; board?: Board; disabled: boolean
   assign: (id: string, team: number, slot: Slot) => void; remove: (id: string) => void
 }) {
   const [choice, setChoice] = useState('')
   const usable = waiting.some(item => item.id === choice)
   return <div className="assignment">
-    <div className="assignment-header"><strong>{slotLabel[slot]}</strong>{board ? <span><code>{board.label}</code> · {boardOnline(board) ? 'Connected' : 'Offline'}</span> : <span>Unassigned</span>}</div>
+    <div className="assignment-header"><strong>{title}</strong>{board ? <span><code>{board.label}</code> · {boardOnline(board) ? 'Connected' : 'Offline'}</span> : <span>Unassigned</span>}</div>
     <div className="button-row">
-      <select aria-label={'Board code for ' + slotLabel[slot]} value={usable ? choice : ''} disabled={disabled || !waiting.length} onChange={event => setChoice(event.target.value)}>
+      <select aria-label={'Board code for ' + title} value={usable ? choice : ''} disabled={disabled || !waiting.length} onChange={event => setChoice(event.target.value)}>
         <option value="">Select board code</option>{waiting.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
       </select>
       <button disabled={disabled || !usable} onClick={() => {

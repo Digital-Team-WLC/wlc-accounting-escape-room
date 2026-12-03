@@ -1,5 +1,7 @@
 export type Phase = 'lobby' | 'playing' | 'paused' | 'tiebreak' | 'finished'
 export type Mode = 'duel' | 'campuses'
+export type Game = 'accounting' | 'it'
+export const gameTitle: Record<Game, string> = { accounting: 'The Missing Balance', it: 'Help Desk Lockdown' }
 export type Slot = 'combined' | 'evidence' | 'accounts'
 export type Card = { id: string; title: string; reference: string; date: string; amount: number; note?: string }
 export const memberRoles = ['Document Matcher', 'Bookkeeper', 'Evidence Checker', 'Clue Messenger'] as const
@@ -9,15 +11,17 @@ export type Member = { id: string; name: string; role: MemberRole | null; archiv
 export type Team = { name: string; points: number; requests: number[]; rosterVersion?: number; roster?: Member[] }
 export type Board = { id: string; label: string; team: number | null; slot: Slot | null; lastSeen: string | null }
 export type Clue = { from: number; to: number; card: Card; decoy?: boolean; hidden?: boolean; release?: string }
-export type Summary = { id: string; mode: Mode; phase: Phase; round: number }
+export type Summary = { id: string; game?: Game; mode: Mode; phase: Phase; round: number }
 export type ChatMessage = { id: string; team: number | null; text: string; at: number }
 export type CaseFile = {
   title: string; period: string; bankClose: number; bookClose: number
   bankRows: Card[]; documents: Card[]
   cashRows: { label: string; reference: string; amount: number; row: string }[]
   findings: { id: string; label: string; reference: string }[]
+  it?: { recovery: { id: number; label: string }[]; causes: { id: string; label: string }[] }
 }
 export type State = {
+  game?: Game; teacherName?: string
   mode: Mode; phase: Phase; round: number; deadline: number; frozen: number; sealed: boolean
   winner: number | null; resultReason: string; exchangeOpen: boolean
   teamIndex: number | null; board: Pick<Board, 'label' | 'slot'> | null
@@ -26,7 +30,7 @@ export type State = {
   duty: string[] | null; inbox: Clue[]
   outbound: { to: number; card: Card; sent: boolean }[]
   decoyChoices: { to: number; cards: Card[] }[]
-  solutionSets: { name: string; entries: Record<string, number>; genuine: Card[]; decoys: Card[] }[]
+  solutionSets: { name: string; entries: Record<string, number>; genuine: Card[]; decoys: Card[]; repair?: string[]; explanation?: string }[]
   messages: { team: number | null; text: string; at: number }[]
   chat?: ChatMessage[]
 }

@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { money, phaseLabel, type Card, type State } from './api'
+import { gameTitle, money, phaseLabel, type Card, type Game, type State } from './api'
 
-export function Header({ label, online = true, children }: { label: string; online?: boolean; children?: ReactNode }) {
+export function Header({ label, online = true, game, children }: { label: string; online?: boolean; game?: Game; children?: ReactNode }) {
   return <header className="top">
     <div className="top-inner">
-      <div className="identity"><span className="brand" aria-hidden="true">£</span><div><strong>The Missing Balance</strong><small>West London College · {label}</small></div></div>
+      <a className="identity" href="#" aria-label="Classroom escape rooms home"><span className="brand" aria-hidden="true">{game === 'it' ? '>' : game ? '£' : '↗'}</span><div><strong>{game ? gameTitle[game] : 'Classroom escape rooms'}</strong><small>West London College · {label}</small></div></a>
       <div className="top-controls">{!online && <span className="connection" role="status">Reconnecting…</span>}{children}</div>
     </div>
   </header>
@@ -34,9 +34,9 @@ export function Scoreboard({ state }: { state: State }) {
   </div>
 }
 
-export function EvidenceCard({ card, children, selected }: { card: Card; children?: ReactNode; selected?: boolean }) {
+export function EvidenceCard({ card, children, selected, showAmount = true }: { card: Card; children?: ReactNode; selected?: boolean; showAmount?: boolean }) {
   return <article className={'record' + (selected ? ' selected' : '')}>
-    <div className="record-head"><strong>{card.title}</strong><span>{money(card.amount)}</span></div>
+    <div className="record-head"><strong>{card.title}</strong>{showAmount && <span>{money(card.amount)}</span>}</div>
     <div className="record-meta"><code>{card.reference}</code><time dateTime={card.date}>{card.date.split('-').reverse().join('/')}</time></div>
     {card.note && <p>{card.note}</p>}
     {children}
@@ -56,16 +56,16 @@ export function Results({ state }: { state: State }) {
       <p>{state.resultReason}</p>
     </section>
     {state.solutionSets.map(solution => <section className="panel" key={solution.name}>
-      <h2>{solution.name} · Reconciliation</h2>
-      <dl className="solution">
+      <h2>{solution.name} · {solution.repair ? 'Recovery plan' : 'Reconciliation'}</h2>
+      {solution.repair ? <><p>{solution.explanation}</p><ol>{solution.repair.map(step => <li key={step}>{step}</li>)}</ol></> : <dl className="solution">
         <div><dt>Reverse duplicate payment</dt><dd>{money(solution.entries.duplicate)}</dd></div>
         <div><dt>Record bank charge</dt><dd>{money(solution.entries.fee)}</dd></div>
         <div><dt>Add deposit in transit</dt><dd>{money(solution.entries.deposit)}</dd></div>
         <div><dt>Adjusted cash book</dt><dd>{money(solution.entries.book)}</dd></div>
         <div><dt>Reconciled bank balance</dt><dd>{money(solution.entries.bank)}</dd></div>
-      </dl>
-      <div className="card-grid">{solution.genuine.map(card => <EvidenceCard key={card.id} card={card} />)}</div>
-      {solution.decoys.length > 0 && <><h3>Decoys received</h3><div className="card-grid">{solution.decoys.map(card => <EvidenceCard key={card.id} card={card} />)}</div></>}
+      </dl>}
+      <div className="card-grid">{solution.genuine.map(card => <EvidenceCard key={card.id} card={card} showAmount={!solution.repair} />)}</div>
+      {solution.decoys.length > 0 && <><h3>Decoys received</h3><div className="card-grid">{solution.decoys.map(card => <EvidenceCard key={card.id} card={card} showAmount={!solution.repair} />)}</div></>}
     </section>)}
   </>
 }

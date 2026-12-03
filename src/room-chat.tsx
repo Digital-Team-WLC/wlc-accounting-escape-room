@@ -4,15 +4,19 @@ import type { ChatMessage, GameAction, Team } from './api'
 const clockTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 const emptyChat: ChatMessage[] = []
 
-export function RoomChat({ messages = emptyChat, teams, disabled, feedback, act }: {
+export function RoomChat({ messages = emptyChat, teams, disabled, feedback, act, teacherName = 'Teacher', canRename = false }: {
   messages?: ChatMessage[]
   teams: Team[]
   disabled: boolean
   feedback: string
   act: GameAction
+  teacherName?: string
+  canRename?: boolean
 }) {
   const id = useId()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => matchMedia('(min-width: 960px)').matches)
+  const [editingName, setEditingName] = useState(false)
+  const [name, setName] = useState(teacherName)
   const [seen, setSeen] = useState(messages.at(-1)?.id)
   const [draft, setDraft] = useState('')
   const [sendFailed, setSendFailed] = useState(false)
@@ -24,7 +28,7 @@ export function RoomChat({ messages = emptyChat, teams, disabled, feedback, act 
   const unread = messages.length - seenIndex - 1
   const close = () => {
     setOpen(false)
-    toggle.current?.focus()
+    requestAnimationFrame(() => toggle.current?.focus())
   }
 
   useEffect(() => {
@@ -43,7 +47,7 @@ export function RoomChat({ messages = emptyChat, teams, disabled, feedback, act 
     else setSendFailed(true)
   }
 
-  return <>
+  return <aside className={'room-chat-dock' + (open ? ' open' : '')}>
     <button type="button" ref={toggle} aria-expanded={open} aria-controls={id} onClick={() => {
       atBottom.current = true
       setOpen(!open)
@@ -59,13 +63,21 @@ export function RoomChat({ messages = emptyChat, teams, disabled, feedback, act 
         <div><h2 id={id + '-title'}>Room chat</h2><p>Visible to every team and the teacher.</p></div>
         <button type="button" onClick={close}>Close</button>
       </div>
+      {canRename && (editingName ? <form className="chat-compose" onSubmit={async event => {
+        event.preventDefault()
+        if (await act('renameTeacher', { name })) setEditingName(false)
+      }}>
+        <label className="sr-only" htmlFor={id + '-name'}>Teacher display name</label>
+        <input id={id + '-name'} value={name} onChange={event => setName(event.target.value)} maxLength={40} required />
+        <button disabled={disabled || !name.trim()}>Save name</button>
+      </form> : <button type="button" className="chat-name" onClick={() => { setName(teacherName); setEditingName(true) }}>Change display name</button>)}
       <div className="chat-messages" ref={scroll} role="log" aria-label="Room messages" tabIndex={0} onScroll={event => {
         const list = event.currentTarget
         atBottom.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32
       }}>
         {messages.length === 0 && <p>No messages yet.</p>}
         {messages.map(({ id, team, text, at }) => <article className={team === null ? 'chat-message teacher-message' : 'chat-message'} key={id}>
-          <div><strong>{team === null ? 'Teacher' : teams[team]?.name ?? 'Team'}</strong>
+          <div><strong>{team === null ? teacherName : teams[team]?.name ?? 'Team'}</strong>
             <time dateTime={new Date(at).toISOString()}>{clockTime.format(at)}</time></div>
           <p>{text}</p>
         </article>)}
@@ -78,5 +90,5 @@ export function RoomChat({ messages = emptyChat, teams, disabled, feedback, act 
       </form>
       {sendFailed && <p role="status">{feedback || 'Message could not be sent. Try again.'}</p>}
     </section>
-  </>
+  </aside>
 }

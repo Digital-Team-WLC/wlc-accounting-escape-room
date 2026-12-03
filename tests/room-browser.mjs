@@ -6,6 +6,9 @@ import { chromium } from 'playwright-core'
 
 const roomId = 'a'.repeat(24)
 const invite = 'b'.repeat(64)
+const game = process.argv[2] === 'it' ? 'it' : 'accounting'
+const it = game === 'it'
+const title = it ? 'Help Desk Lockdown' : 'The Missing Balance'
 const endpoint = 'https://pcsuuwbeztudktpkcatv.supabase.co/functions/v1/game'
 const teams = ['Team A', 'Team B'].map(name => ({ name, points: 0, requests: [], roster: [], rosterVersion: 0 }))
 const boards = []
@@ -15,31 +18,37 @@ const record = { id: 'source-1', title: 'Supplier invoice', reference: 'TEST-01'
 const file = {
   title: 'Practice case', period: 'November 2026', bankClose: 50000, bookClose: 50000,
   bankRows: [{ ...record, id: 'bank-1' }], documents: [record], cashRows: [], findings: [],
+  ...(it ? { it: { recovery: [{ id: 54, label: 'Check the cable' }, { id: 21, label: 'Reconnect the cable' }, { id: 82, label: 'Retest' }], causes: [{ id: 'connection', label: 'Local network connection' }] } } : {}),
 }
 let revision = 0
 let created = false
 let phase = 'lobby'
 let round = 1
+let winner = null
+let teacherName = 'Teacher'
+const reports = ['Technician observation', 'Retest report'].map((label, i) =>
+  ({ from: 1, to: 0, card: { ...record, id: 'report-' + i, title: label, reference: 'REP-' + i } }))
 
 function snapshot(board) {
   const teamIndex = board?.team ?? null
   return {
     revision, serverNow: Date.now(),
     state: {
-      phase, round, mode: 'duel', duration: 5, deadline: Date.now() + 300000, frozen: 200000, sealed: false,
-      winner: null, resultReason: '', exchangeOpen: true, teamIndex, board,
+      game, teacherName, phase, round, mode: 'duel', duration: 5, deadline: Date.now() + 299000, frozen: 200000, sealed: false,
+      winner, resultReason: '', exchangeOpen: true, teamIndex, board,
       teams, boards, caseFile: teamIndex !== null && phase !== 'lobby' ? file : null,
-      progress, duty: [], inbox: [], outbound: [], decoyChoices: [], solutionSets: [], messages: [],
+      progress, duty: [], inbox: it && teamIndex === 0 && phase !== 'lobby' ? reports : [], outbound: [], decoyChoices: [], solutionSets: [], messages: [],
       chat: !board || teamIndex !== null ? chat : undefined,
     },
   }
 }
 
-function respond({ type, token, action, args = {} }) {
+function respond({ type, token, action, args = {}, options }) {
   if (type === 'hostStatus') return { needsPin: false }
   if (type === 'unlock') return { token: 'test-teacher' }
   if (type === 'hostRooms') return { rooms: created ? [{ id: roomId, mode: 'duel', phase, round }] : [] }
   if (type === 'create') {
+    assert.equal(options.game, game)
     created = true
     return { roomId, ...snapshot() }
   }
@@ -59,6 +68,10 @@ function respond({ type, token, action, args = {} }) {
     case 'chat':
       chat.push({ id: randomUUID(), team: board?.team ?? null, text: args.text, at: Date.now() })
       break
+    case 'renameTeacher':
+      assert.equal(token, 'test-teacher')
+      teacherName = args.name
+      break
     case 'setRoster':
       Object.assign(teams[args.team], { name: args.name, roster: args.members.map(member => ({ ...member, id: randomUUID() })), rosterVersion: 1 })
       break
@@ -77,8 +90,26 @@ function respond({ type, token, action, args = {} }) {
       assert.equal(progress.matches['bank-1'], record.id)
       teams[board.team].points = 1
       break
+    case 'checkSorting':
+      teams[board.team].points = 2
+      break
+    case 'saveRecovery':
+      assert.deepEqual(args.order, [54, 21, 82])
+      teams[board.team].points = 3
+      progress.entries = { first: args.order[0], second: args.order[1], third: args.order[2] }
+      break
+    case 'attach':
+      progress.evidence.push(args.cardId)
+      break
+    case 'verdict':
+      assert.equal(args.cause, 'connection')
+      assert.equal(progress.evidence.length, 2)
+      winner = board.team
+      phase = 'finished'
+      break
     case 'restart':
       phase = 'lobby'
+      winner = null
       round++
       break
     default:
@@ -113,6 +144,8 @@ try {
     await route.fulfill({ json: respond(route.request().postDataJSON()), headers })
   })
   await context.addInitScript(() => {
+    window.testAnnouncements = []
+    window.speechSynthesis.speak = utterance => window.testAnnouncements.push(utterance.text)
     const originalStart = OfflineAudioContext.prototype.startRendering
     OfflineAudioContext.prototype.startRendering = async function () {
       const audio = await originalStart.call(this)
@@ -135,6 +168,9 @@ try {
   }
   const button = (page, name) => page.getByRole('button', { name, exact: true })
   const chatHeading = page => page.getByRole('heading', { name: 'Room chat', exact: true })
+  const openChat = async page => {
+    if (!(await chatHeading(page).isVisible())) await page.getByRole('button', { name: /Room chat/ }).click()
+  }
   const send = async (page, message) => {
     await page.getByRole('textbox', { name: 'Message to everyone' }).fill(message)
     await button(page, 'Send').click()
@@ -142,16 +178,24 @@ try {
     await page.waitForFunction(() => document.querySelector('.chat-compose input').value === '')
   }
 
-  const teacher = await open('/#/teacher/' + invite)
+  const home = await open('/')
+  await home.getByRole('link', { name: /The Missing Balance/ }).waitFor()
+  await home.getByRole('link', { name: /Help Desk Lockdown/ }).waitFor()
+  await home.getByRole('link', { name: new RegExp(title) }).click()
+  await home.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor()
+  assert.equal(await home.getByRole('link', { name: 'Open teacher console' }).getAttribute('href'), '#/teacher?game=' + game)
+  await home.close()
+  const teacher = await open('/#/teacher/' + invite + '?game=' + game)
   await teacher.getByLabel('Four-digit teacher PIN').fill('2468')
   await button(teacher, 'Unlock').click()
+  assert.equal(await teacher.getByLabel('Game', { exact: true }).inputValue(), game)
   await teacher.getByLabel('Match format').selectOption('duel')
   await button(teacher, 'Create room').click()
   const boardLink = await teacher.getByLabel('Shared board link', { exact: true }).inputValue()
   assert.equal(boardLink, base + '/#/room/' + roomId)
   const boardA = await open('/#/room/' + roomId)
-  await boardA.getByText('TEST-1', { exact: true }).waitFor()
   const boardB = await open('/#/room/' + roomId)
+  await boardA.getByText('TEST-1', { exact: true }).waitFor()
   await boardB.getByText('TEST-2', { exact: true }).waitFor()
   assert.equal(await button(boardA, 'Room chat').count(), 0)
   for (const [index, name] of ['Team A', 'Team B'].entries()) {
@@ -168,10 +212,16 @@ try {
   await button(roster, 'Save team').click()
   await teacher.locator('article.team-card').getByRole('heading', { name: 'Audit Crew', exact: true }).waitFor()
 
-  await button(teacher, 'Room chat').click()
+  const chatBox = await teacher.locator('.room-chat-dock').boundingBox()
+  const mainBox = await teacher.locator('main').boundingBox()
+  assert.ok(chatBox.x >= mainBox.x + mainBox.width)
+  await openChat(teacher)
+  await button(teacher, 'Change display name').click()
+  await teacher.getByLabel('Teacher display name').fill('Ms Patel')
+  await button(teacher, 'Save name').click()
   await send(teacher, 'Welcome to the audit')
-  await boardA.getByRole('button', { name: /Room chat/ }).click()
-  await boardB.getByRole('button', { name: /Room chat/ }).click()
+  await openChat(boardA)
+  await openChat(boardB)
   for (const board of [boardA, boardB]) await board.getByRole('log').getByText('Welcome to the audit', { exact: true }).waitFor()
   await send(boardA, 'First team says hello')
   await send(boardB, 'Second team is ready')
@@ -179,6 +229,7 @@ try {
     await page.getByRole('log').getByText('First team says hello', { exact: true }).waitFor()
     await page.getByRole('log').getByText('Second team is ready', { exact: true }).waitFor()
     await page.getByRole('log').getByText('Audit Crew', { exact: true }).waitFor()
+    await page.getByRole('log').getByText('Ms Patel', { exact: true }).waitFor()
     await button(page, 'Close').click()
     assert.equal(await chatHeading(page).isVisible(), false)
   }
@@ -195,14 +246,19 @@ try {
   assert.equal(await boardA.evaluate(() => window.testTrackRenders), 1)
   await button(boardA, 'Mute music').click()
 
+  await button(boardA, 'Play announcements').click()
+  await button(boardA, 'Mute announcements').waitFor()
   await button(teacher, 'Start round').click()
   await boardA.getByRole('heading', { name: 'Your mission', exact: true }).waitFor()
+  await boardA.waitForFunction(() => window.testAnnouncements.includes('Round 1 begins.'))
+  await boardA.waitForFunction(() => window.testAnnouncements.includes('5 minutes remaining.'))
   await button(boardA, 'Continue to activity').click()
   await boardA.getByRole('combobox', { name: 'Who’s taking this turn?' }).selectOption({ label: 'Alex · Document Matcher' })
-  await boardA.getByRole('button', { name: 'Select document TEST-01' }).click()
-  await boardA.getByRole('button', { name: 'Pair to this line TEST-01' }).click()
+  await boardA.getByRole('button', { name: (it ? 'Select check' : 'Select document') + ' TEST-01' }).click()
+  await boardA.getByRole('button', { name: (it ? 'Pair to this ticket' : 'Pair to this line') + ' TEST-01' }).click()
   await button(boardA, 'Verify matches').click()
   await boardA.getByText('Checkpoint passed', { exact: true }).waitFor()
+  await boardA.waitForFunction(() => window.testAnnouncements.includes('Audit Crew is in the lead.'))
   await button(teacher, 'Pause').click()
   await boardA.getByText('The teacher paused the round. You can still inspect the records.', { exact: true }).waitFor()
   await button(teacher, 'Resume').click()
@@ -210,11 +266,27 @@ try {
   teacher.on('dialog', dialog => dialog.accept())
   await button(teacher, 'Prepare next round').click()
   await boardA.getByRole('heading', { name: 'Audit Crew', exact: true }).waitFor()
-  await boardA.getByRole('button', { name: /Room chat/ }).click()
+  await openChat(boardA)
   await boardA.getByRole('log').getByText('Welcome to the audit', { exact: true }).waitFor()
   assert.deepEqual(errors, [])
-  console.log('Chrome passed teacher login, room setup, board assignment, roster, group chat, audio playback/mute, match checkpoint, pause/resume and replay.')
+  console.log('Chrome passed ' + game + ' navigation, teacher login, board assignment, roster, pinned chat, teacher rename, music, spoken cues, checkpoints and replay.')
 } finally {
   await browser?.close()
   server.close()
 }
+  if (it) {
+    await button(boardA, 'Recovery').click()
+    await button(boardA, 'Verify categories').click()
+    for (const step of ['Check the cable', 'Reconnect the cable', 'Retest']) await button(boardA, step).click()
+    await button(boardA, 'Verify recovery plan').click()
+    await button(boardB, 'Play announcements').click()
+    await button(boardB, 'Mute announcements').waitFor()
+    const attachments = boardA.getByRole('button', { name: 'Attach to verdict', exact: true })
+    await attachments.first().click()
+    await attachments.first().click()
+    await boardA.getByRole('radio', { name: 'Local network connection' }).check()
+    await button(boardA, 'Submit diagnosis').click()
+    await boardA.locator('.confetti').waitFor()
+    await boardA.waitForFunction(() => window.testAnnouncements.includes('You win!'))
+    await boardB.waitForFunction(() => window.testAnnouncements.some(text => text.includes('Your team lost')))
+  }
