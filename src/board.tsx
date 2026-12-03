@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type PointerEvent } from 'react'
-import { ApiError, errorText, money, parsePounds, request, slotLabel, type Card, type CaseFile, type GameAction, type Slot, type Snapshot, type State } from './api'
+import { ApiError, errorText, money, parsePounds, request, slotLabel, type CaseFile, type GameAction, type Slot, type Snapshot, type State } from './api'
 import { Clock, EvidenceCard, Feedback, Header, Results, Scoreboard } from './components'
 import { useSession } from './session'
 
@@ -69,6 +69,7 @@ function PlayerRoom({ roomId, token, initial, onAccessLost }: { roomId: string; 
   const { state, online, offset, message, busy, act } = useSession({ roomId, token, initial, host: false, onAccessLost })
   return <><Header label={state?.board?.slot ? slotLabel[state.board.slot] : 'Board lobby'} online={online}>
     {state && <Clock state={state} offset={offset} />}
+    {document.fullscreenEnabled && <FullScreenButton />}
   </Header><main>
     {state ? <>
       <Scoreboard state={state} />
@@ -80,10 +81,10 @@ function PlayerRoom({ roomId, token, initial, onAccessLost }: { roomId: string; 
       </section> : state.phase === 'finished' ? <Results state={state} /> : <>
         {state.phase === 'paused' && <p className="banner" role="status">The teacher paused the round. You can still inspect the records.</p>}
         {state.messages.at(-1) && <p className="banner" role="status">Teacher message · {state.messages.at(-1)?.text}</p>}
-        {state.phase === 'tiebreak' ? <TieBreak act={act} disabled={busy || !online} /> : <Play
+        <RoundPlay
           key={String(state.round) + '/' + state.teamIndex + '/' + state.board?.slot}
           roomId={roomId} state={state} file={state.caseFile} progress={state.progress} act={act}
-          disabled={!online || busy || state.phase !== 'playing'} />}
+          disabled={!online || busy || state.phase === 'paused'} />
       </>}
       <div className={message ? 'sticky-feedback' : ''}><Feedback text={message} /></div>
     </> : <p role="status">Connecting to your board…</p>}
@@ -96,6 +97,44 @@ type PlayProps = {
   progress: NonNullable<State['progress']>
   act: GameAction
   disabled: boolean
+}
+
+function FullScreenButton() {
+  const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement))
+  useEffect(() => {
+    const update = () => setFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', update)
+    return () => document.removeEventListener('fullscreenchange', update)
+  }, [])
+  return <button onClick={() => {
+    const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+    void change.catch(() => setFullscreen(Boolean(document.fullscreenElement)))
+  }}>{fullscreen ? 'Exit full screen' : 'Full screen'}</button>
+}
+
+function RoundPlay({ roomId, ...props }: PlayProps & { roomId: string }) {
+  const { state, act, disabled } = props
+  const roster = state.teamIndex === null ? [] : state.teams[state.teamIndex].roster ?? []
+  const [selectedId, setSelectedId] = useState('')
+  const selected = roster.find(member => member.id === selectedId)
+  const canPlay = roster.length === 0 || selectedId === 'team' || Boolean(selected)
+  const recordedAction: GameAction = (action, args) =>
+    act(action, selected ? { ...args, memberId: selected.id } : args)
+  return <>
+    {roster.length > 0 && <div className="panel turn-panel">
+      <label>Who’s taking this turn?<select value={selected ? selected.id : selectedId === 'team' ? 'team' : ''}
+        onChange={event => setSelectedId(event.target.value)}>
+        <option value="" disabled>Choose a player</option>
+        {roster.map(member => <option value={member.id} key={member.id}>{member.name}{member.role ? ' · ' + member.role : ''}</option>)}
+        <option value="team">Team effort</option>
+      </select></label>
+      <p>{selected ? 'Actions on this board are being recorded for ' + selected.name + '. Switch names when you hand over.'
+        : selectedId === 'team' ? 'This turn counts towards team progress. Choose your name to record your individual contribution.'
+        : 'Select a name or Team effort to start. Hand over the board after each task.'}</p>
+    </div>}
+    {state.phase === 'tiebreak' ? <TieBreak act={recordedAction} disabled={disabled || !canPlay} />
+      : <Play roomId={roomId} {...props} act={recordedAction} disabled={disabled || !canPlay} />}
+  </>
 }
 
 function Play({ roomId, ...props }: PlayProps & { roomId: string }) {
@@ -124,6 +163,14 @@ function Play({ roomId, ...props }: PlayProps & { roomId: string }) {
       </div>
     </div>
     <RoundBriefing slot={slot} open={briefingOpen} onContinue={dismissBriefing} />
+    <ol className="case-progress" aria-label="Investigation progress">
+      {['Match records', 'Classify differences', 'Reconcile accounts', 'Submit verdict'].map((step, index) =>
+        <li key={step} className={index < points ? 'complete' : index === points ? 'current' : ''}
+          aria-current={index === points ? 'step' : undefined}>
+          <span aria-hidden="true">{index < points ? '✓' : index + 1}</span>
+          {step}{index < points && <span className="sr-only"> verified</span>}
+        </li>)}
+    </ol>
     {roles && <section className="panel roles"><h2>{points >= 1 ? 'Rotate roles' : 'Assign team roles'}</h2><ul>{state.duty?.map(role => <li key={role}>{role}</li>)}</ul></section>}
     {slot === 'combined' && <nav className="desk-tabs" aria-label="Activity desk">
       <button aria-pressed={tab === 'evidence'} onClick={() => setTab('evidence')}>Evidence <span>{state.inbox.length}</span></button>
@@ -212,21 +259,58 @@ function Matching({ file, progress, act, disabled, points }: PlayProps & { point
   </section>
 }
 
-function Exchange({ state, progress, act, disabled }: PlayProps) {
+function Exchange({ state, file, progress, act, disabled }: PlayProps) {
+  const [comparisonId, setComparisonId] = useState('')
+  const [referenceId, setReferenceId] = useState('')
+  const comparison = state.inbox.find(clue => clue.card.id === comparisonId)
+  const otherClues = state.inbox.filter(clue => clue.card.id !== comparisonId).map(clue => clue.card)
+  const recordGroups = [
+    { label: 'Bank statement', cards: file.bankRows },
+    { label: 'Source documents', cards: file.documents },
+    { label: 'Other received clues', cards: otherClues },
+  ]
+  const reference = recordGroups.flatMap(group => group.cards).find(card => card.id === referenceId)
+  const comparisonPanel = useRef<HTMLElement>(null)
   return <section className="panel">
     <div className="section-heading"><div><h2>Clue exchange</h2><p>{state.exchangeOpen ? 'Send your required records. Compare incoming evidence before using it.' : 'The teacher’s timer opens sending and requests. Any missing required records are released automatically.'}</p></div></div>
     <h3>Received evidence <span className="counter">{state.inbox.length}</span></h3>
     {state.inbox.length === 0 && <p>No clues received yet.</p>}
     <div className="card-grid">{state.inbox.map(({ from, card }) => <EvidenceCard key={card.id} card={card}>
       <p>From {state.teams[from]?.name}</p>
+      <button type="button" aria-pressed={card.id === comparisonId} onClick={() => {
+        setComparisonId(card.id)
+        if (referenceId === card.id) setReferenceId('')
+        if (comparisonPanel.current) comparisonPanel.current.focus()
+      }}>Compare this clue<span className="sr-only"> {card.reference}</span></button>
       <label>Challenge reason<select value={progress.challenged[card.id] ?? ''} disabled={disabled} onChange={event => void act('challenge', { cardId: card.id, reason: event.target.value })}>
         <option value="" disabled>Choose if suspect</option>{challengeReasons.map(([id, reason]) => <option key={id} value={id}>{reason}</option>)}
       </select></label>
       {progress.challenged[card.id] && <span className="verified">Challenge recorded</span>}
     </EvidenceCard>)}</div>
+    {state.inbox.length > 0 && <section className="evidence-lab" ref={comparisonPanel} tabIndex={-1} aria-labelledby="compare-heading">
+      <h3 id="compare-heading">Evidence comparison</h3>
+      {!comparison ? <p>Choose a received clue above to compare its date, reference and amount against your own records or another clue.</p> : <>
+        <label>Compare with<select value={reference ? reference.id : ''} onChange={event => setReferenceId(event.target.value)}>
+          <option value="">Choose a record</option>
+          {recordGroups.map(({ label, cards }) =>
+            cards.length > 0 && <optgroup key={label} label={label}>
+              {cards.map(card => <option value={card.id} key={card.id}>{card.title} · {card.reference}</option>)}
+            </optgroup>)}
+        </select></label>
+        <div className="matching-grid">
+          <div><h4>Received clue</h4><EvidenceCard card={comparison.card} /></div>
+          {reference && <div><h4>Comparison record</h4><EvidenceCard card={reference} /></div>}
+        </div>
+        {reference && <ul className="compare-fields" aria-label="Comparison">
+          <li>{comparison.card.reference === reference.reference ? 'Same reference' : 'Different references'}</li>
+          <li>{comparison.card.date === reference.date ? 'Same date' : 'Different dates'}</li>
+          <li>{comparison.card.amount === reference.amount ? 'Same amount' : 'Different amounts'}</li>
+        </ul>}
+      </>}
+    </section>}
     <h3>Send and request records</h3>
     <div className="button-row">{state.teams.map((team, index) => index === state.teamIndex ? null : <button
-      key={team.name} disabled={disabled || !state.exchangeOpen || state.teams[state.teamIndex ?? 0].requests.includes(index)}
+      key={index} disabled={disabled || !state.exchangeOpen || state.teams[state.teamIndex ?? 0].requests.includes(index)}
       onClick={() => void act('requestClue', { to: index })}>
       {state.teams[state.teamIndex ?? 0].requests.includes(index) ? 'Requested from ' : 'Request from '}{team.name}
     </button>)}</div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, boardLink, errorText, money, phaseLabel, request, slotLabel, type Board, type Mode, type Slot, type Snapshot, type State, type Summary } from './api'
+import { TeamRosters } from './roster'
 import { Clock, EvidenceCard, Feedback, Header, Results, Scoreboard } from './components'
 import { useSession } from './session'
 
@@ -165,7 +166,7 @@ function TeacherRoom({ room, token, onAccessLost, onRooms }: {
 
       <div className="teacher-layout">
         <section className="panel"><div className="section-heading"><h2>Board assignments</h2><span className="verified">{ready} / {needed} assigned</span></div>
-          <div className="teams">{state.teams.map((team, index) => <div key={team.name} className="team-card">
+          <div className="teams">{state.teams.map((team, index) => <div key={index} className="team-card">
             <h3>{team.name}</h3>
             {slots.map(slot => {
               const board = boards.find(item => item.team === index && item.slot === slot)
@@ -211,6 +212,7 @@ function TeacherRoom({ room, token, onAccessLost, onRooms }: {
         </section>
       </div>
       {state.phase === 'finished' && <Results state={state} />}
+      <TeamRosters teams={state.teams} act={act} disabled={disabled} />
       <section className="panel"><h2>Clue exchange activity</h2>
         {!visibleClues.length && <p>No records exchanged yet.</p>}
         <div className="card-grid">{visibleClues.map(clue => <EvidenceCard key={clue.to + '/' + clue.card.id} card={clue.card}>
