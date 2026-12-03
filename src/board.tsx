@@ -1,0 +1,318 @@
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type PointerEvent } from 'react'
+import { ApiError, errorText, money, parsePounds, request, slotLabel, type Card, type CaseFile, type GameAction, type Snapshot, type State } from './api'
+import { Clock, EvidenceCard, Feedback, Header, Results, Scoreboard } from './components'
+import { useSession } from './session'
+
+const storageKey = (roomId: string) => 'balance:board:' + roomId
+const challengeReasons = [['date', 'Wrong statement period'], ['reference', 'Reference does not match'], ['status', 'Draft or unverified record']]
+const verdictReasons = [
+  ['duplicate-and-timing', 'A duplicate payment and missing bank charge needed cash-book corrections. The deposit was in transit.'],
+  ['all-bank', 'All three differences were errors on the bank statement.'],
+  ['write-off', 'The deposit was missing from the cash book and should be written off.'],
+]
+
+export function BoardLobby({ roomId }: { roomId: string }) {
+  const [token, setToken] = useState(() => sessionStorage.getItem(storageKey(roomId)) ?? '')
+  const [initial, setInitial] = useState<Snapshot>()
+  const [askPin, setAskPin] = useState(false)
+  const [pin, setPin] = useState('')
+  const [joining, setJoining] = useState(false)
+  const [notice, setNotice] = useState('')
+  const autoJoin = useRef(false)
+
+  const join = useCallback(async (roomPin?: string) => {
+    setNotice('')
+    setJoining(true)
+    try {
+      const result = await request<Snapshot & { token: string }>({ type: 'join', roomId, pin: roomPin })
+      sessionStorage.setItem(storageKey(roomId), result.token)
+      setInitial(result)
+      setToken(result.token)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 428) setAskPin(true)
+      else setNotice(errorText(error))
+    } finally {
+      setJoining(false)
+    }
+  }, [roomId])
+
+  const onAccessLost = useCallback((error: ApiError) => {
+    sessionStorage.removeItem(storageKey(roomId))
+    setInitial(undefined)
+    setToken('')
+    setNotice(error.message)
+    setAskPin(false)
+  }, [roomId])
+
+  useEffect(() => {
+    if (!token && !autoJoin.current) {
+      autoJoin.current = true
+      void join()
+    }
+  }, [token, join])
+
+  if (token) return <PlayerRoom roomId={roomId} token={token} initial={initial} onAccessLost={onAccessLost} />
+  return <><Header label="Board lobby" /><main className="narrow">
+    <section className="panel entry">
+      <p className="eyebrow">Board lobby</p><h1>Connect this board</h1>
+      {joining ? <p role="status">Connecting to the room…</p> : askPin ?
+        <form onSubmit={event => { event.preventDefault(); void join(pin) }}>
+          <label>Room PIN<input autoFocus type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={event => setPin(event.target.value)} required /></label>
+          <button className="primary">Join room</button>
+        </form> : <button className="primary" onClick={() => void join()}>Join room</button>}
+      <Feedback text={notice} />
+    </section>
+  </main></>
+}
+
+function PlayerRoom({ roomId, token, initial, onAccessLost }: { roomId: string; token: string; initial?: Snapshot; onAccessLost: (error: ApiError) => void }) {
+  const { state, online, offset, message, busy, act } = useSession({ roomId, token, initial, host: false, onAccessLost })
+  return <><Header label={state?.board?.slot ? slotLabel[state.board.slot] : 'Board lobby'} online={online}>
+    {state && <Clock state={state} offset={offset} />}
+  </Header><main>
+    {state ? <>
+      <Scoreboard state={state} />
+      {!state.caseFile || !state.progress || state.phase === 'lobby' ? <section className="panel wait">
+        <p className="eyebrow">{state.teamIndex === null ? 'Waiting for assignment' : 'Board ready'}</p>
+        <h1>{state.teamIndex === null ? 'Tell your teacher this code' : state.teams[state.teamIndex]?.name}</h1>
+        <strong className="board-code">{state.board?.label}</strong>
+        <p>{state.teamIndex === null ? 'Your teacher will assign this screen to a team.' : 'Your teacher will start the round when all boards are ready.'}</p>
+      </section> : state.phase === 'finished' ? <Results state={state} /> : <>
+        {state.phase === 'paused' && <p className="banner" role="status">The teacher paused the round. You can still inspect the records.</p>}
+        {state.messages.at(-1) && <p className="banner" role="status">Teacher message · {state.messages.at(-1)?.text}</p>}
+        {state.phase === 'tiebreak' ? <TieBreak act={act} disabled={busy || !online} /> : <Play
+          key={String(state.round) + '/' + state.teamIndex + '/' + state.board?.slot}
+          state={state} file={state.caseFile} progress={state.progress} act={act}
+          disabled={!online || busy || state.phase !== 'playing'} />}
+      </>}
+      <div className={message ? 'sticky-feedback' : ''}><Feedback text={message} /></div>
+    </> : <p role="status">Connecting to your board…</p>}
+  </main></>
+}
+
+type PlayProps = {
+  state: State
+  file: CaseFile
+  progress: NonNullable<State['progress']>
+  act: GameAction
+  disabled: boolean
+}
+
+function Play(props: PlayProps) {
+  const { state, file } = props
+  const slot = state.board?.slot
+  const [tab, setTab] = useState<'evidence' | 'accounts'>('evidence')
+  const [roles, setRoles] = useState(false)
+  const desk = slot === 'combined' ? tab : slot
+  const points = state.teamIndex === null ? 0 : state.teams[state.teamIndex].points
+  return <>
+    <div className="case-heading">
+      <div><p className="eyebrow">{file.period} · Round {state.round}</p><h1>{file.title}</h1></div>
+      <button aria-expanded={roles} onClick={() => setRoles(!roles)}>{roles ? 'Hide roles' : 'Team roles'}</button>
+    </div>
+    {roles && <section className="panel roles"><h2>{points >= 1 ? 'Rotate roles' : 'Assign team roles'}</h2><ul>{state.duty?.map(role => <li key={role}>{role}</li>)}</ul></section>}
+    {slot === 'combined' && <nav className="desk-tabs" aria-label="Activity desk">
+      <button aria-pressed={tab === 'evidence'} onClick={() => setTab('evidence')}>Evidence <span>{state.inbox.length}</span></button>
+      <button aria-pressed={tab === 'accounts'} onClick={() => setTab('accounts')}>Accounts</button>
+    </nav>}
+    <div hidden={desk !== 'evidence'}>
+      {(slot === 'evidence' || slot === 'combined') && <><Matching {...props} points={points} /><Exchange {...props} /></>}
+    </div>
+    <div hidden={desk !== 'accounts'}>
+      {(slot === 'accounts' || slot === 'combined') && <><Classify {...props} points={points} /><Reconcile {...props} points={points} /><Verdict {...props} points={points} /></>}
+    </div>
+  </>
+}
+
+function Matching({ file, progress, act, disabled, points }: PlayProps & { points: number }) {
+  const [chosen, setChosen] = useState('')
+  const touch = useRef<{ x: number; y: number } | null>(null)
+  const pair = async (bankId: string, id: string) => {
+    if (disabled || !file.documents.some(card => card.id === id)) return
+    if (await act('match', { bankId, cardId: id })) setChosen('')
+  }
+  const drop = (event: DragEvent, bankId: string) => {
+    event.preventDefault()
+    void pair(bankId, event.dataTransfer.getData('text/plain'))
+  }
+  function startTouch(event: PointerEvent<HTMLButtonElement>) {
+    if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    touch.current = { x: event.clientX, y: event.clientY }
+  }
+  function finishTouch(event: PointerEvent<HTMLButtonElement>, cardId: string) {
+    const start = touch.current
+    touch.current = null
+    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 12) return
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-bank-row]')
+    if (row?.dataset.bankRow) {
+      event.preventDefault()
+      void pair(row.dataset.bankRow, cardId)
+    }
+  }
+  return <section className="panel">
+    <div className="section-heading"><div><p className="eyebrow">Checkpoint 1</p><h2>Match the records</h2></div>{points >= 1 && <span className="verified">Checkpoint passed</span>}</div>
+    <p>Select a document, then tap its statement line. You can also drag a document to the matching line.</p>
+    <div className="matching-grid">
+      <div><h3>Source documents</h3><div className="record-list">{file.documents.map(card => <EvidenceCard key={card.id} card={card} selected={chosen === card.id}>
+        <button className="document-picker" draggable={!disabled} disabled={disabled} aria-pressed={chosen === card.id}
+          onPointerDown={startTouch} onPointerUp={event => finishTouch(event, card.id)} onPointerCancel={() => { touch.current = null }}
+          onDragStart={event => { event.dataTransfer.setData('text/plain', card.id); setChosen(card.id) }}
+          onClick={() => setChosen(current => current === card.id ? '' : card.id)}>
+          {chosen === card.id ? 'Selected' : 'Select document'}<span className="sr-only"> {card.reference}</span>
+        </button>
+      </EvidenceCard>)}</div></div>
+      <div><h3>Bank statement</h3><div className="record-list">{file.bankRows.map(row => {
+        const match = file.documents.find(card => card.id === progress.matches[row.id])
+        return <div key={row.id} data-bank-row={row.id} onDragOver={event => { if (!disabled) event.preventDefault() }} onDrop={event => drop(event, row.id)}>
+          <EvidenceCard card={row}><button disabled={disabled || !chosen} onClick={() => void pair(row.id, chosen)}>{match ? 'Paired: ' + match.reference : 'Pair to this line'}<span className="sr-only"> {row.reference}</span></button></EvidenceCard>
+        </div>
+      })}</div></div>
+    </div>
+    <button className="primary" disabled={disabled || Object.keys(progress.matches).length !== file.bankRows.length} onClick={() => void act('checkMatches')}>Verify matches</button>
+  </section>
+}
+
+function Exchange({ state, progress, act, disabled }: PlayProps) {
+  return <section className="panel">
+    <div className="section-heading"><div><h2>Clue exchange</h2><p>{state.exchangeOpen ? 'Send your required records. Compare incoming evidence before using it.' : 'The teacher’s timer opens sending and requests. Any missing required records are released automatically.'}</p></div></div>
+    <h3>Received evidence <span className="counter">{state.inbox.length}</span></h3>
+    {state.inbox.length === 0 && <p>No clues received yet.</p>}
+    <div className="card-grid">{state.inbox.map(({ from, card }) => <EvidenceCard key={card.id} card={card}>
+      <p>From {state.teams[from]?.name}</p>
+      <label>Challenge reason<select value={progress.challenged[card.id] ?? ''} disabled={disabled} onChange={event => void act('challenge', { cardId: card.id, reason: event.target.value })}>
+        <option value="" disabled>Choose if suspect</option>{challengeReasons.map(([id, reason]) => <option key={id} value={id}>{reason}</option>)}
+      </select></label>
+      {progress.challenged[card.id] && <span className="verified">Challenge recorded</span>}
+    </EvidenceCard>)}</div>
+    <h3>Send and request records</h3>
+    <div className="button-row">{state.teams.map((team, index) => index === state.teamIndex ? null : <button
+      key={team.name} disabled={disabled || !state.exchangeOpen || state.teams[state.teamIndex ?? 0].requests.includes(index)}
+      onClick={() => void act('requestClue', { to: index })}>
+      {state.teams[state.teamIndex ?? 0].requests.includes(index) ? 'Requested from ' : 'Request from '}{team.name}
+    </button>)}</div>
+    {state.teams.some(team => state.teamIndex !== null && team.requests.includes(state.teamIndex)) && <p className="note">
+      Request received from {state.teams.filter(team => state.teamIndex !== null && team.requests.includes(state.teamIndex)).map(team => team.name).join(', ')}.
+    </p>}
+    <div className="card-grid">{state.outbound.map(({ to, card, sent }) => <EvidenceCard key={card.id + to} card={card}>
+      <button disabled={disabled || !state.exchangeOpen || sent} onClick={() => void act('sendClue', { to, cardId: card.id })}>{sent ? 'Delivered to ' : 'Send to '}{state.teams[to]?.name}</button>
+    </EvidenceCard>)}</div>
+    {state.decoyChoices.length > 0 && <details className="decoys"><summary>Send an optional decoy</summary>
+      <p>Your team can send one misleading record. Rival teams can challenge it.</p>
+      <div className="card-grid">{state.decoyChoices.flatMap(({ to, cards }) => cards.map(card => <EvidenceCard key={card.id + to} card={card}>
+        <button disabled={disabled || !state.exchangeOpen} onClick={() => {
+          if (window.confirm('Use your one decoy on ' + state.teams[to]?.name + '?')) void act('sendClue', { to, cardId: card.id, decoy: true })
+        }}>Send decoy to {state.teams[to]?.name}</button>
+      </EvidenceCard>))}</div>
+    </details>}
+  </section>
+}
+
+function Classify({ file, progress, act, disabled, points }: PlayProps & { points: number }) {
+  return <section className="panel">
+    <div className="section-heading"><div><p className="eyebrow">Checkpoint 2</p><h2>Classify the differences</h2></div>{points >= 2 && <span className="verified">Checkpoint passed</span>}</div>
+    <details><summary>Inspect the cash book</summary>
+      <table><thead><tr><th>Row</th><th>Entry</th><th>Reference</th><th>Amount</th></tr></thead><tbody>
+        {file.cashRows.map(row => <tr key={row.row}><td>{row.row}</td><td>{row.label}</td><td><code>{row.reference}</code></td><td>{money(row.amount)}</td></tr>)}
+      </tbody></table>
+    </details>
+    <div className="findings">{file.findings.map(finding => <label key={finding.id}>
+      <span>{finding.label}<small>{finding.reference}</small></span>
+      <select value={progress.sorting[finding.id] ?? ''} disabled={disabled} onChange={event => void act('classify', { id: finding.id, value: event.target.value })}>
+        <option value="" disabled>Choose category</option><option value="error">Cash-book error</option><option value="unrecorded">Unrecorded entry</option><option value="timing">Timing difference</option>
+      </select>
+    </label>)}</div>
+    {points < 1 && <p className="note">Verify document matches at the Evidence desk before checking these categories.</p>}
+    <button className="primary" disabled={disabled || points < 1 || Object.keys(progress.sorting).length !== file.findings.length} onClick={() => void act('checkSorting')}>Verify categories</button>
+  </section>
+}
+
+const fields = [
+  ['duplicate', 'Reverse supplier payment'],
+  ['fee', 'Record bank service charge'],
+  ['book', 'Adjusted cash-book balance'],
+  ['deposit', 'Adjust for deposit in transit'],
+  ['bank', 'Reconciled bank balance'],
+]
+
+function Reconcile({ file, progress, act, disabled, points }: PlayProps & { points: number }) {
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const [localError, setLocalError] = useState('')
+  const [activeField, setActiveField] = useState('')
+  const [keypad, setKeypad] = useState(false)
+  const valueOf = (key: string) => draft[key] ?? (progress.entries[key] === undefined ? '' : (progress.entries[key] / 100).toFixed(2))
+  function enterKey(key: string) {
+    if (!activeField || disabled) return
+    const value = valueOf(activeField)
+    if (key === '±') setDraft({ ...draft, [activeField]: value.startsWith('-') ? value.slice(1) : '-' + value })
+    else if (key === '⌫') setDraft({ ...draft, [activeField]: value.slice(0, -1) })
+    else if (value.length < 12 && (key !== '.' || !value.includes('.'))) setDraft({ ...draft, [activeField]: value + key })
+  }
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const values = Object.fromEntries(fields.map(([key]) => [key, parsePounds(valueOf(key))]))
+    if (Object.values(values).some(value => value === null)) {
+      setLocalError('Enter each amount in pounds with up to two decimal places. Use a minus sign for deductions.')
+      return
+    }
+    setLocalError('')
+    if (await act('saveEntries', { values })) setDraft({})
+  }
+  const control = ([key, label]: string[]) => <label className="money-field" key={key}><span>{label}</span><span className="pound-input"><span>£</span><input
+    aria-label={label} type="text" inputMode="decimal" maxLength={12} placeholder="0.00" autoComplete="off" value={valueOf(key)}
+    disabled={disabled} onFocus={() => setActiveField(key)} onChange={event => setDraft({ ...draft, [key]: event.target.value })} /></span></label>
+  return <section className="panel">
+    <div className="section-heading"><div><p className="eyebrow">Checkpoint 3</p><h2>Reconcile the accounts</h2></div>{points >= 3 && <span className="verified">Checkpoint passed</span>}</div>
+    <p>Enter amounts in pounds. Use a minus sign for deductions.</p>
+    <form onSubmit={event => void submit(event)}>
+      <div className="matching-grid">
+        <fieldset><legend>Cash book · {money(file.bookClose)}</legend>{fields.slice(0, 3).map(control)}</fieldset>
+        <fieldset><legend>Bank statement · {money(file.bankClose)}</legend>{fields.slice(3).map(control)}</fieldset>
+      </div>
+      <div><button type="button" aria-expanded={keypad} onClick={() => {
+        if (!activeField) setActiveField(fields[0][0])
+        setKeypad(!keypad)
+      }}>{keypad ? 'Hide number pad' : 'Show number pad'}</button></div>
+      {keypad && <div className="number-pad">
+        <strong>{fields.find(([key]) => key === activeField)?.[1]}</strong>
+        <output aria-live="polite">£{valueOf(activeField) || '0.00'}</output>
+        <div>{['7', '8', '9', '4', '5', '6', '1', '2', '3', '±', '0', '.', '⌫'].map(key => <button
+          type="button" disabled={disabled} key={key} aria-label={key === '⌫' ? 'Delete last character' : key === '±' ? 'Change sign' : key}
+          onClick={() => enterKey(key)}>{key}</button>)}</div>
+      </div>}
+      <div className="button-row"><button className="primary" disabled={disabled || points < 2}>Verify balances</button>
+        {Object.keys(draft).length > 0 && <button type="button" onClick={() => { setDraft({}); setLocalError('') }}>Restore saved amounts</button>}</div>
+      <Feedback text={localError} />
+    </form>
+  </section>
+}
+
+function Verdict({ state, progress, points, act, disabled }: PlayProps & { points: number }) {
+  const [cause, setCause] = useState('')
+  return <section className="panel">
+    <h2>Submit your verdict</h2><p>Attach two reliable records and explain what caused the difference.</p>
+    {state.inbox.length === 0 && <p className="note">The verification records arrive through the clue exchange.</p>}
+    <div className="card-grid">{state.inbox.map(({ card }) => <EvidenceCard key={card.id} card={card} selected={progress.evidence.includes(card.id)}>
+      <button aria-pressed={progress.evidence.includes(card.id)}
+        disabled={disabled || (progress.evidence.length >= 2 && !progress.evidence.includes(card.id))} onClick={() => void act('attach', { cardId: card.id })}>
+        {progress.evidence.includes(card.id) ? 'Remove from verdict' : 'Attach to verdict'}
+      </button>
+    </EvidenceCard>)}</div>
+    <fieldset><legend>Which explanation fits your records?</legend>
+      {verdictReasons.map(([id, label]) => <label className="choice" key={id}><input type="radio" name="cause" checked={cause === id} onChange={() => setCause(id)} disabled={disabled} />{label}</label>)}
+    </fieldset>
+    <button className="primary" disabled={disabled || points < 3 || progress.evidence.length !== 2 || !cause}
+      onClick={() => void act('verdict', { cause })}>Submit verdict</button>
+  </section>
+}
+
+function TieBreak({ act, disabled }: { act: GameAction; disabled: boolean }) {
+  const [choice, setChoice] = useState('')
+  return <section className="panel"><p className="eyebrow">Final minute</p><h1>Tie-break</h1>
+    <fieldset><legend>A deposit is already in the cash book. The bank clears it the next day. What is this?</legend>
+      {[['error', 'Cash-book error'], ['unrecorded', 'Unrecorded charge'], ['timing', 'Timing difference']].map(([id, label]) => <label className="choice" key={id}><input
+        type="radio" name="tie" checked={choice === id} disabled={disabled} onChange={() => setChoice(id)} />{label}</label>)}
+    </fieldset>
+    <button className="primary" disabled={disabled || !choice} onClick={() => void act('tie', { answer: choice })}>Submit answer</button>
+  </section>
+}
