@@ -48,3 +48,17 @@ jobs:
           path: dist
       - uses: actions/deploy-pages@v4
         id: deployment
+      - name: Verify the published app
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          url="${PAGE_URL%/}/"
+          curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 3 --max-time 10 "$url" -o live.html
+          cmp dist/index.html live.html
+          for asset in dist/assets/*; do
+            curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 10 "$url${asset#dist/}" -o live-asset
+            cmp "$asset" live-asset
+          done
+          timeout 30s google-chrome --headless --no-sandbox --disable-dev-shm-usage --dump-dom "$url" > live-dom.html
+          grep -Fq 'Joining a match?' live-dom.html
