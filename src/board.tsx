@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type PointerEvent } from 'react'
-import { ApiError, errorText, money, parsePounds, request, slotLabel, type CaseFile, type GameAction, type Slot, type Snapshot, type State } from './api'
+import { ApiError, errorText, money, parsePounds, request, roleLabel, slotLabel, type CaseFile, type GameAction, type Slot, type Snapshot, type State } from './api'
 import { Clock, EvidenceCard, Feedback, Header, Results, Scoreboard } from './components'
 import { MusicButton } from './music'
 import { RoomChat } from './room-chat'
@@ -131,7 +131,7 @@ function RoundPlay({ roomId, ...props }: PlayProps & { roomId: string }) {
       <label>Who’s taking this turn?<select value={selected ? selected.id : selectedId === 'team' ? 'team' : ''}
         onChange={event => setSelectedId(event.target.value)}>
         <option value="" disabled>Choose a player</option>
-        {roster.map(member => <option value={member.id} key={member.id}>{member.name}{member.role ? ' · ' + member.role : ''}</option>)}
+        {roster.map(member => <option value={member.id} key={member.id}>{member.name}{member.role ? ' · ' + roleLabel(member.role, state.game) : ''}</option>)}
         <option value="team">Team effort</option>
       </select></label>
       <p>{selected ? 'Actions on this board are being recorded for ' + selected.name + '. Switch names when you hand over.'

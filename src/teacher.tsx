@@ -119,7 +119,7 @@ export function Teacher({ invite, preferredGame }: { invite: string; preferredGa
       <div className="teacher-layout">
         <section className="panel"><h2>Create a room</h2>
           <form onSubmit={event => void create(event)}>
-            <label>Game<select name="game" defaultValue={preferredGame}><option value="accounting">{gameTitle.accounting}</option><option value="it">{gameTitle.it}</option></select></label>
+            <label>Game<select name="game" aria-label="Game" defaultValue={preferredGame}><option value="accounting">{gameTitle.accounting}</option><option value="it">{gameTitle.it}</option></select></label>
             <label>Match format<select name="mode" defaultValue="campuses"><option value="campuses">Three campuses · six boards</option><option value="duel">Two rival teams · two boards</option></select></label>
             <label>Play time in minutes<input name="duration" type="number" min={5} max={45} defaultValue={17} required /></label>
             <label>Room PIN <small>Optional</small><input name="roomPin" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" /></label>
@@ -220,7 +220,7 @@ function TeacherRoom({ room, token, onAccessLost, onRooms }: {
         </section>
       </div>
       {state.phase === 'finished' && <Results state={state} />}
-      <TeamRosters teams={state.teams} act={act} disabled={disabled} />
+      <TeamRosters teams={state.teams} game={state.game} act={act} disabled={disabled} />
       <section className="panel"><h2>Clue exchange activity</h2>
         {!visibleClues.length && <p>No records exchanged yet.</p>}
         <div className="card-grid">{visibleClues.map(clue => <EvidenceCard key={clue.to + '/' + clue.card.id} card={clue.card} showAmount={state.game !== 'it'}>

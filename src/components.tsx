@@ -2,6 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { gameTitle, money, phaseLabel, type Card, type Game, type State } from './api'
 
 export function Header({ label, online = true, game, children }: { label: string; online?: boolean; game?: Game; children?: ReactNode }) {
+  useEffect(() => {
+    document.title = (game ? gameTitle[game] : 'Classroom escape rooms') + ' | West London College'
+  }, [game])
   return <header className="top">
     <div className="top-inner">
       <a className="identity" href="#" aria-label="Classroom escape rooms home"><span className="brand" aria-hidden="true">{game === 'it' ? '>' : game ? '£' : '↗'}</span><div><strong>{game ? gameTitle[game] : 'Classroom escape rooms'}</strong><small>West London College · {label}</small></div></a>

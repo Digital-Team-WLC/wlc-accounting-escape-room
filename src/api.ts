@@ -6,6 +6,11 @@ export type Slot = 'combined' | 'evidence' | 'accounts'
 export type Card = { id: string; title: string; reference: string; date: string; amount: number; note?: string }
 export const memberRoles = ['Document Matcher', 'Bookkeeper', 'Evidence Checker', 'Clue Messenger'] as const
 export type MemberRole = (typeof memberRoles)[number]
+const itRoles: Record<MemberRole, string> = {
+  'Document Matcher': 'Ticket Matcher', Bookkeeper: 'Technician',
+  'Evidence Checker': 'Evidence Checker', 'Clue Messenger': 'Comms Lead',
+}
+export const roleLabel = (role: MemberRole, game?: Game) => game === 'it' ? itRoles[role] : role
 export type Contribution = { actions: number; checkpoints: number; firstMs: number | null; lastMs: number | null; lastAction: string }
 export type Member = { id: string; name: string; role: MemberRole | null; archived?: boolean; contribution?: Contribution }
 export type Team = { name: string; points: number; requests: number[]; rosterVersion?: number; roster?: Member[] }

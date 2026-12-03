@@ -162,6 +162,7 @@ try {
   const errors = []
   const open = async path => {
     const page = await context.newPage()
+    page.setDefaultTimeout(15_000)
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(base + path)
     return page
@@ -188,7 +189,7 @@ try {
   const teacher = await open('/#/teacher/' + invite + '?game=' + game)
   await teacher.getByLabel('Four-digit teacher PIN').fill('2468')
   await button(teacher, 'Unlock').click()
-  assert.equal(await teacher.getByLabel('Game', { exact: true }).inputValue(), game)
+  assert.equal(await teacher.getByRole('combobox', { name: 'Game', exact: true }).inputValue(), game)
   await teacher.getByLabel('Match format').selectOption('duel')
   await button(teacher, 'Create room').click()
   const boardLink = await teacher.getByLabel('Shared board link', { exact: true }).inputValue()
@@ -253,7 +254,7 @@ try {
   await boardA.waitForFunction(() => window.testAnnouncements.includes('Round 1 begins.'))
   await boardA.waitForFunction(() => window.testAnnouncements.includes('5 minutes remaining.'))
   await button(boardA, 'Continue to activity').click()
-  await boardA.getByRole('combobox', { name: 'Who’s taking this turn?' }).selectOption({ label: 'Alex · Document Matcher' })
+  await boardA.getByRole('combobox', { name: 'Who’s taking this turn?' }).selectOption({ label: it ? 'Alex · Ticket Matcher' : 'Alex · Document Matcher' })
   await boardA.getByRole('button', { name: (it ? 'Select check' : 'Select document') + ' TEST-01' }).click()
   await boardA.getByRole('button', { name: (it ? 'Pair to this ticket' : 'Pair to this line') + ' TEST-01' }).click()
   await button(boardA, 'Verify matches').click()
