@@ -264,17 +264,6 @@ try {
   await boardA.getByText('The teacher paused the round. You can still inspect the records.', { exact: true }).waitFor()
   await button(teacher, 'Resume').click()
   await boardA.getByText('The teacher paused the round. You can still inspect the records.', { exact: true }).waitFor({ state: 'hidden' })
-  teacher.on('dialog', dialog => dialog.accept())
-  await button(teacher, 'Prepare next round').click()
-  await boardA.getByRole('heading', { name: 'Audit Crew', exact: true }).waitFor()
-  await openChat(boardA)
-  await boardA.getByRole('log').getByText('Welcome to the audit', { exact: true }).waitFor()
-  assert.deepEqual(errors, [])
-  console.log('Chrome passed ' + game + ' navigation, teacher login, board assignment, roster, pinned chat, teacher rename, music, spoken cues, checkpoints and replay.')
-} finally {
-  await browser?.close()
-  server.close()
-}
   if (it) {
     await button(boardA, 'Recovery').click()
     await button(boardA, 'Verify categories').click()
@@ -291,3 +280,14 @@ try {
     await boardA.waitForFunction(() => window.testAnnouncements.includes('You win!'))
     await boardB.waitForFunction(() => window.testAnnouncements.some(text => text.includes('Your team lost')))
   }
+  teacher.on('dialog', dialog => dialog.accept())
+  await button(teacher, 'Prepare next round').click()
+  await boardA.getByRole('heading', { name: 'Audit Crew', exact: true }).waitFor()
+  await openChat(boardA)
+  await boardA.getByRole('log').getByText('Welcome to the audit', { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+  console.log('Chrome passed ' + game + ' navigation, teacher login, board assignment, roster, pinned chat, teacher rename, music, spoken cues, checkpoints and replay.')
+} finally {
+  await browser?.close()
+  server.close()
+}
