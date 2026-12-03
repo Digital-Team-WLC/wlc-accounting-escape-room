@@ -27,6 +27,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Test the teacher and student boards in Chrome
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright-core@1.66.0-alpha-2026-11-18
+          timeout 100s node tests/room-browser.mjs
       - name: Check live game endpoint
         run: |
           set -euo pipefail

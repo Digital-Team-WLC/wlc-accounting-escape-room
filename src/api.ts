@@ -10,6 +10,7 @@ export type Team = { name: string; points: number; requests: number[]; rosterVer
 export type Board = { id: string; label: string; team: number | null; slot: Slot | null; lastSeen: string | null }
 export type Clue = { from: number; to: number; card: Card; decoy?: boolean; hidden?: boolean; release?: string }
 export type Summary = { id: string; mode: Mode; phase: Phase; round: number }
+export type ChatMessage = { id: string; team: number | null; text: string; at: number }
 export type CaseFile = {
   title: string; period: string; bankClose: number; bookClose: number
   bankRows: Card[]; documents: Card[]
@@ -27,6 +28,7 @@ export type State = {
   decoyChoices: { to: number; cards: Card[] }[]
   solutionSets: { name: string; entries: Record<string, number>; genuine: Card[]; decoys: Card[] }[]
   messages: { team: number | null; text: string; at: number }[]
+  chat?: ChatMessage[]
 }
 export type Snapshot = { revision: number; serverNow: number; state?: State; unchanged?: boolean }
 export type GameAction = (action: string, args?: Record<string, unknown>) => Promise<boolean>

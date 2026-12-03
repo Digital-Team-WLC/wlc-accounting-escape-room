@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type PointerEvent } from 'react'
 import { ApiError, errorText, money, parsePounds, request, slotLabel, type CaseFile, type GameAction, type Slot, type Snapshot, type State } from './api'
 import { Clock, EvidenceCard, Feedback, Header, Results, Scoreboard } from './components'
+import { MusicButton } from './music'
+import { RoomChat } from './room-chat'
 import { useSession } from './session'
 
 const storageKey = (roomId: string) => 'balance:board:' + roomId
@@ -69,6 +71,8 @@ function PlayerRoom({ roomId, token, initial, onAccessLost }: { roomId: string; 
   const { state, online, offset, message, busy, act } = useSession({ roomId, token, initial, host: false, onAccessLost })
   return <><Header label={state?.board?.slot ? slotLabel[state.board.slot] : 'Board lobby'} online={online}>
     {state && <Clock state={state} offset={offset} />}
+    {state && state.teamIndex !== null && <RoomChat messages={state.chat} teams={state.teams} disabled={!online || busy} feedback={message} act={act} />}
+    <MusicButton />
     {document.fullscreenEnabled && <FullScreenButton />}
   </Header><main>
     {state ? <>

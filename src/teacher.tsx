@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, boardLink, errorText, money, phaseLabel, request, slotLabel, type Board, type Mode, type Slot, type Snapshot, type State, type Summary } from './api'
 import { TeamRosters } from './roster'
+import { MusicButton } from './music'
+import { RoomChat } from './room-chat'
 import { Clock, EvidenceCard, Feedback, Header, Results, Scoreboard } from './components'
 import { useSession } from './session'
 
@@ -150,6 +152,8 @@ function TeacherRoom({ room, token, onAccessLost, onRooms }: {
 
   return <><Header label="Teacher console" online={online}><button onClick={onRooms}>All rooms</button>
     {state && <Clock state={state} offset={offset} />}
+    {state && <RoomChat messages={state.chat} teams={state.teams} disabled={disabled} feedback={message} act={act} />}
+    <MusicButton />
   </Header><main>
     {!state ? <p role="status">Loading room…</p> : <>
       <div className="case-heading"><div><p className="eyebrow">Round {state.round}</p><h1>{state.mode === 'duel' ? 'Two rival teams' : 'Three-campus match'}</h1></div></div>

@@ -50,8 +50,20 @@ main.narrow { width: min(100% - 2rem, 590px); margin-top: clamp(1.5rem, 8vh, 6re
 .identity small { color: #c4ded2; margin-top: .16em; }
 .brand { width: 43px; height: 43px; border-radius: 50%; flex: 0 0 auto; display: grid; place-items: center; color: var(--forest); background: var(--accent); font: bold 25px Georgia, serif; }
 .top-controls { flex-wrap: wrap; justify-content: flex-end; }
-.top-controls button { background: transparent; border-color: #7b9a8e; color: #fff; }
-.top-controls button:hover:not(:disabled) { background: #284942; color: #fff; }
+.top-controls > button { background: transparent; border-color: #7b9a8e; color: #fff; }
+.top-controls > button:hover:not(:disabled), .top-controls > button[aria-pressed="true"] { background: #284942; color: #fff; }
+.chat-badge { display: inline-block; min-width: 1.5em; padding: .1em .35em; margin-inline-start: .45em; background: var(--accent); color: var(--forest); border-radius: 99px; font-size: .8em; }
+.room-chat-panel { display: flex; flex-direction: column; gap: .8em; position: fixed; z-index: 6; inset-inline-end: 1rem; inset-block-end: 1rem; width: min(30rem, calc(100% - 2rem)); max-height: min(34rem, calc(100dvh - 2rem)); padding: 1rem; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 42px #102e2a45; }
+.room-chat-panel .section-heading h2 { margin-bottom: .22em; }
+.chat-messages { display: flex; flex: 1 1 auto; flex-direction: column; gap: .45em; min-height: 6rem; overflow: auto; overscroll-behavior: contain; }
+.chat-message { padding: .52em .65em; border: 1px solid var(--line); border-radius: 8px; background: white; }
+.chat-message.teacher-message { background: #e9f3ed; border-color: #a5c8b6; }
+.chat-message > div { display: flex; gap: .65em; align-items: baseline; justify-content: space-between; overflow-wrap: anywhere; }
+.chat-message time { color: var(--soft); font-size: .8em; white-space: nowrap; }
+.chat-message p { color: var(--ink); margin: .15em 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45em; }
+.chat-compose input { min-width: 0; }
+.room-chat-panel > p { margin-bottom: 0; }
 .connection { color: #ffdc91; }
 .status-chip, .verified, .counter { background: #e2efe5; border-radius: 6px; color: #214d3a; padding: .35em .58em; font-size: .86em; white-space: nowrap; }
 .clock { color: #d6f3e2; font-weight: 700; font-size: 1.65rem; min-width: 6ch; text-align: center; line-height: 1; }
