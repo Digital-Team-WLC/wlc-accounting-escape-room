@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type PointerEvent } from 'react'
-import { ApiError, errorText, money, parsePounds, request, slotLabel, type Card, type CaseFile, type GameAction, type Snapshot, type State } from './api'
+import { ApiError, errorText, money, parsePounds, request, slotLabel, type Card, type CaseFile, type GameAction, type Slot, type Snapshot, type State } from './api'
 import { Clock, EvidenceCard, Feedback, Header, Results, Scoreboard } from './components'
 import { useSession } from './session'
 
@@ -82,7 +82,7 @@ function PlayerRoom({ roomId, token, initial, onAccessLost }: { roomId: string; 
         {state.messages.at(-1) && <p className="banner" role="status">Teacher message · {state.messages.at(-1)?.text}</p>}
         {state.phase === 'tiebreak' ? <TieBreak act={act} disabled={busy || !online} /> : <Play
           key={String(state.round) + '/' + state.teamIndex + '/' + state.board?.slot}
-          state={state} file={state.caseFile} progress={state.progress} act={act}
+          roomId={roomId} state={state} file={state.caseFile} progress={state.progress} act={act}
           disabled={!online || busy || state.phase !== 'playing'} />}
       </>}
       <div className={message ? 'sticky-feedback' : ''}><Feedback text={message} /></div>
@@ -98,18 +98,32 @@ type PlayProps = {
   disabled: boolean
 }
 
-function Play(props: PlayProps) {
+function Play({ roomId, ...props }: PlayProps & { roomId: string }) {
   const { state, file } = props
   const slot = state.board?.slot
+  const round = String(state.round)
+  const briefingKey = storageKey(roomId) + ':briefing'
+  const [briefingOpen, setBriefingOpen] = useState(() => sessionStorage.getItem(briefingKey) !== round)
+  const briefingButton = useRef<HTMLButtonElement>(null)
   const [tab, setTab] = useState<'evidence' | 'accounts'>('evidence')
   const [roles, setRoles] = useState(false)
   const desk = slot === 'combined' ? tab : slot
   const points = state.teamIndex === null ? 0 : state.teams[state.teamIndex].points
+  const dismissBriefing = () => {
+    sessionStorage.setItem(briefingKey, round)
+    setBriefingOpen(false)
+    briefingButton.current?.focus()
+  }
   return <>
     <div className="case-heading">
       <div><p className="eyebrow">{file.period} · Round {state.round}</p><h1>{file.title}</h1></div>
-      <button aria-expanded={roles} onClick={() => setRoles(!roles)}>{roles ? 'Hide roles' : 'Team roles'}</button>
+      <div className="button-row">
+        <button ref={briefingButton} aria-expanded={briefingOpen} aria-controls="round-briefing"
+          onClick={briefingOpen ? dismissBriefing : () => setBriefingOpen(true)}>How to play</button>
+        <button aria-expanded={roles} onClick={() => setRoles(!roles)}>{roles ? 'Hide roles' : 'Team roles'}</button>
+      </div>
     </div>
+    <RoundBriefing slot={slot} open={briefingOpen} onContinue={dismissBriefing} />
     {roles && <section className="panel roles"><h2>{points >= 1 ? 'Rotate roles' : 'Assign team roles'}</h2><ul>{state.duty?.map(role => <li key={role}>{role}</li>)}</ul></section>}
     {slot === 'combined' && <nav className="desk-tabs" aria-label="Activity desk">
       <button aria-pressed={tab === 'evidence'} onClick={() => setTab('evidence')}>Evidence <span>{state.inbox.length}</span></button>
@@ -122,6 +136,31 @@ function Play(props: PlayProps) {
       {(slot === 'accounts' || slot === 'combined') && <><Classify {...props} points={points} /><Reconcile {...props} points={points} /><Verdict {...props} points={points} /></>}
     </div>
   </>
+}
+
+const deskInstructions: Record<Slot, string> = {
+  evidence: 'On this board, match documents and check incoming clues. Tell your Accounts Desk which records support the case.',
+  accounts: 'On this board, classify differences, balance the accounts and submit the verdict. Check your reasoning with your Evidence Desk.',
+  combined: 'Use the Evidence tab to match records and exchange clues. Switch to Accounts to reconcile and submit.',
+}
+
+function RoundBriefing({ slot, open, onContinue }: {
+  slot?: Slot | null
+  open: boolean
+  onContinue: () => void
+}) {
+  return <section id="round-briefing" className="panel round-briefing" aria-labelledby="briefing-title" hidden={!open}>
+    <h2 id="briefing-title">Your mission</h2>
+    <p>Northline Trading’s bank statement and cash book show different balances. Work as a team to find out why and prove what the balances should be.</p>
+    <ol className="briefing-steps">
+      <li><strong>Match the records.</strong> Tap or drag a document to its bank statement line. Check the dates and references, then verify your matches.</li>
+      <li><strong>Classify and reconcile.</strong> Decide what caused each difference. Enter the adjustments and check that both updated balances agree.</li>
+      <li><strong>Exchange clues.</strong> Send or request records when the exchange opens. If a clue looks like a decoy, challenge it based on its date, reference or status.</li>
+      <li><strong>Submit your verdict.</strong> Attach two reliable records and choose the explanation. The first team to submit a fully verified verdict wins.</li>
+    </ol>
+    {slot && <p className="briefing-desk">{deskInstructions[slot]}</p>}
+    <button className="primary" onClick={onContinue}>Continue to activity</button>
+  </section>
 }
 
 function Matching({ file, progress, act, disabled, points }: PlayProps & { points: number }) {

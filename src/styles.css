@@ -103,6 +103,10 @@ main.narrow { width: min(100% - 2rem, 590px); margin-top: clamp(1.5rem, 8vh, 6re
 .desk-tabs span { padding-left: .45em; }
 .roles ul { margin: 0; padding-left: 1.3em; }
 .roles li { margin: .45em 0; }
+.round-briefing { border-top: 4px solid var(--green); }
+.briefing-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.3em; row-gap: .75em; padding-left: 1.25em; margin: 1em 0; line-height: 1.5; }
+.briefing-steps li::marker { color: var(--green); font-weight: 750; }
+.briefing-desk { color: var(--ink); border-top: 1px solid var(--line); padding-top: .75em; margin-bottom: 0; }
 
 .matching-grid, .teacher-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.05rem; }
 .teacher-layout { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
@@ -165,6 +169,7 @@ td, th { border-bottom: 1px solid var(--line); padding: .65em .4em; }
 
 @media (max-width: 760px) {
   .hero, .teacher-layout { grid-template-columns: 1fr; }
+  .briefing-steps { grid-template-columns: 1fr; }
   .hero { gap: 1.6rem; }
   .ledger-art { max-width: 350px; margin: 0 .9rem 1rem 0; }
   .matching-grid { gap: .7rem; }
