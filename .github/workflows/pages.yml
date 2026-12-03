@@ -27,6 +27,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Check live game endpoint
+        run: |
+          set -euo pipefail
+          endpoint='https://pcsuuwbeztudktpkcatv.supabase.co/functions/v1/game'
+          origin='https://digital-team-wlc.github.io'
+          curl --fail --silent --show-error --max-time 20 -X OPTIONS -D preflight.txt -o /dev/null \
+            -H "Origin: $origin" -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type' "$endpoint"
+          grep -iq "^access-control-allow-origin: $origin" preflight.txt
+          probe=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
+          status=$(curl --silent --show-error --max-time 20 -o response.json -w '%{http_code}' \
+            -H "Origin: $origin" -H 'Content-Type: application/json' \
+            --data "{\"type\":\"hostStatus\",\"invite\":\"$probe\"}" "$endpoint")
+          test "$status" = 401
+          node -e 'if (JSON.parse(require("node:fs").readFileSync("response.json", "utf8")).error !== "This teacher link is unavailable.") process.exit(1)'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
